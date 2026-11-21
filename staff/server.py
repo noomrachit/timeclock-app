@@ -21,6 +21,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -48,6 +49,9 @@ PIN_LOCK_MIN = 15
 EMP_SESSION_DAYS = 180
 ADMIN_SESSION_HOURS = 12
 TH_DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"]  # ตาม date.weekday()
+LOG_NUM = ("pomelo", "promlid", "tapood", "baknao", "orange")  # พาเมล่า พรมลิด ตะปูด บักนาว ส้ม (กรอกตัวเลข)
+LOG_BOOL = ("pruning", "driving")                              # แต่งกิ่ง ขับรถ (ติ๊ก)
+LOG_MAX = 999
 
 
 # ---------- กติกากะงาน ----------
@@ -180,6 +184,14 @@ ALTER TABLE days ADD COLUMN IF NOT EXISTS edited_by_emp BOOLEAN NOT NULL DEFAULT
 ALTER TABLE days ADD COLUMN IF NOT EXISTS leave_hours NUMERIC(5,1) NOT NULL DEFAULT 0;
 ALTER TABLE days DROP CONSTRAINT IF EXISTS days_status_check;
 ALTER TABLE days ADD CONSTRAINT days_status_check CHECK (status IN ('work','absent','leave','holiday'));
+ALTER TABLE days ADD COLUMN IF NOT EXISTS pomelo NUMERIC(5,1) NOT NULL DEFAULT 0;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS promlid NUMERIC(5,1) NOT NULL DEFAULT 0;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS tapood NUMERIC(5,1) NOT NULL DEFAULT 0;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS baknao NUMERIC(5,1) NOT NULL DEFAULT 0;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS orange NUMERIC(5,1) NOT NULL DEFAULT 0;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS pruning BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS driving BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE days ADD COLUMN IF NOT EXISTS work_note TEXT;
 """
 
 
@@ -347,6 +359,13 @@ async def logout(req):
     return resp
 
 
+def log_view(rec):
+    out = {k: (float(rec[k]) if rec else 0.0) for k in LOG_NUM}
+    out.update({k: (bool(rec[k]) if rec else False) for k in LOG_BOOL})
+    out["note"] = rec["work_note"] if rec else None
+    return out
+
+
 def day_view(d: date, rec):
     r = shift_rule(d)
     status = rec["status"] if rec else None
@@ -365,12 +384,14 @@ def day_view(d: date, rec):
         "note": rec["note"] if rec else None,
         "edited": bool(rec and rec["edited_by_admin"]),
         "self_edited": bool(rec and rec["edited_by_emp"]),
+        "log": log_view(rec),
     }
 
 
 def summarize(views):
     s = {"worked": 0, "absent": 0, "leave": 0, "holiday": 0, "units": 0.0, "leave_hours": 0.0,
-         "hours": {str(t): 0.0 for t in TIERS}}
+         "hours": {str(t): 0.0 for t in TIERS},
+         "log": {**{k: 0.0 for k in LOG_NUM}, **{k: 0 for k in LOG_BOOL}}}
     for v in views:
         st = v["status"]
         if st == "work":
@@ -381,6 +402,13 @@ def summarize(views):
         elif st in ("absent", "leave", "holiday"):
             s[st] += 1
         s["leave_hours"] += v["leave_hours"]
+        lg = v["log"]
+        for k in LOG_NUM:
+            s["log"][k] += lg[k]
+        for k in LOG_BOOL:
+            s["log"][k] += 1 if lg[k] else 0
+    for k in LOG_NUM:
+        s["log"][k] = round(s["log"][k], 1)
     return s
 
 
@@ -462,6 +490,52 @@ async def emp_day(req):
             "VALUES($1,$2,$3,$4,$5,$6,$7,0) ON CONFLICT (employee_id, day) DO UPDATE SET status=EXCLUDED.status, "
             "in_at=EXCLUDED.in_at, out_at=EXCLUDED.out_at, edited_by_emp=EXCLUDED.edited_by_emp, note=EXCLUDED.note",
             eid, today, status, in_at, out_at, action == "other", note)
+    return web.json_response({"ok": True})
+
+
+# ---------- งานรายวัน (พาเมล่า / พรมลิด / ตะปูด / บักนาว / ส้ม / แต่งกิ่ง / ขับรถ / หมายเหตุ) ----------
+def parse_log(d: dict):
+    """คืน (ตัวเลข 5 ช่อง, [แต่งกิ่ง, ขับรถ], หมายเหตุ) หรือยก ValueError พร้อมข้อความไทย"""
+    nums = []
+    for k in LOG_NUM:
+        try:
+            v = float(d.get(k) or 0)
+        except (TypeError, ValueError):
+            raise ValueError("ตัวเลขไม่ถูกต้อง")
+        if not math.isfinite(v) or not 0 <= v <= LOG_MAX:
+            raise ValueError(f"ตัวเลขต้องอยู่ระหว่าง 0–{LOG_MAX}")
+        nums.append(round(v, 1))
+    flags = [d.get(k) is True for k in LOG_BOOL]
+    note = str(d.get("note", "")).strip()[:200] or None
+    return nums, flags, note
+
+
+LOG_SQL = (
+    "UPDATE days SET pomelo=$3, promlid=$4, tapood=$5, baknao=$6, orange=$7, "
+    "pruning=$8, driving=$9, work_note=$10 "
+    "WHERE employee_id=$1 AND day=$2 AND status='work'"
+)
+
+
+async def save_log(db, eid: int, day: date, d: dict) -> bool:
+    """บันทึกงานรายวัน (ต้องมีวันที่ลงสถานะ 'ทำงาน' แล้ว) คืน True ถ้าบันทึกได้"""
+    nums, flags, note = parse_log(d)
+    res = await db.execute(LOG_SQL, eid, day, *nums, *flags, note)
+    return res.endswith("1")
+
+
+@need("emp")
+async def emp_worklog(req):
+    """พนักงานบันทึกงานของวันนี้ — แก้ได้เฉพาะวันนี้ และต้องลงเวลา 'ทำงาน' วันนี้ก่อน"""
+    d = await body(req)
+    if ip_limited(req, "emp_log", 20, 60):
+        return web.json_response({"error": "กดถี่เกินไป"}, status=429)
+    try:
+        ok = await save_log(req.app["db"], req["sess"]["employee_id"], now_local().date(), d)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    if not ok:
+        return web.json_response({"error": 'ต้องลงเวลา "ทำงาน" วันนี้ก่อน จึงจะบันทึกงานได้'}, status=409)
     return web.json_response({"ok": True})
 
 
@@ -607,13 +681,15 @@ async def admin_report_csv(req):
     w = csv.writer(buf)
     w.writerow([f"รอบ {start.isoformat()} ถึง {end.isoformat()}", f"ค่าแรง/ชั่วโมง {rate:g}"])
     w.writerow(["รหัส", "ชื่อ", "มาทำงาน", "ชม.100%", "ชม.125%", "ชม.150%", "ชม.175%", "ชม.200%",
-                "ชม.ลาที่ได้เงิน", "ชม.เทียบเท่า", "ขาด", "ลา", "วันหยุด", "ไม่ได้ลง", "ยอดเงิน"])
+                "ชม.ลาที่ได้เงิน", "ชม.เทียบเท่า", "ขาด", "ลา", "วันหยุด", "ไม่ได้ลง", "ยอดเงิน",
+                "พาเมล่า", "พรมลิด", "ตะปูด", "บักนาว", "ส้ม", "วันแต่งกิ่ง", "วันขับรถ"])
     for r in report:
         name = ("'" + r["name"]) if r["name"][:1] in "=+-@" else r["name"]  # กันสูตรใน Excel
         h = r["hours"]
         w.writerow([r["code"], name, r["worked"], _g(h["100"]), _g(h["125"]), _g(h["150"]), _g(h["175"]), _g(h["200"]),
                     _g(r["leave_hours"]), _g(r["units"] + r["leave_hours"]), r["absent"], r["leave"], r["holiday"],
-                    r["missing"], f"{r['pay']:.2f}"])
+                    r["missing"], f"{r['pay']:.2f}",
+                    *[_g(r["log"][k]) for k in LOG_NUM], *[r["log"][k] for k in LOG_BOOL]])
     data = "﻿" + buf.getvalue()  # BOM ให้ Excel อ่านภาษาไทยถูก
     return web.Response(body=data.encode("utf-8"), content_type="text/csv", charset="utf-8",
                         headers={"Content-Disposition": f'attachment; filename="timeclock-{start.isoformat()}.csv"'})
@@ -685,6 +761,24 @@ async def admin_set_day(req):
 
 
 @need("admin")
+async def admin_set_log(req):
+    """แอดมินแก้งานรายวันของพนักงาน (วันที่ลงสถานะ 'ทำงาน' เท่านั้น)"""
+    d = await body(req)
+    try:
+        eid = int(d.get("id"))
+        day = date.fromisoformat(str(d.get("date")))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "คำขอไม่ถูกต้อง"}, status=400)
+    try:
+        ok = await save_log(req.app["db"], eid, day, d)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    if not ok:
+        return web.json_response({"error": "วันนี้ไม่ใช่วันทำงาน บันทึกงานไม่ได้"}, status=409)
+    return web.json_response({"ok": True})
+
+
+@need("admin")
 async def admin_set_rate(req):
     d = await body(req)
     try:
@@ -728,6 +822,7 @@ def make_app():
     r.add_post("/api/logout", logout)
     r.add_get("/api/me", emp_me)
     r.add_post("/api/day", emp_day)
+    r.add_post("/api/worklog", emp_worklog)
     r.add_post("/api/admin/login", admin_login)
     r.add_get("/api/admin/me", admin_me)
     r.add_get("/api/admin/employees", admin_employees)
@@ -738,6 +833,7 @@ def make_app():
     r.add_get("/api/admin/report.csv", admin_report_csv)
     r.add_get("/api/admin/days", admin_employee_days)
     r.add_post("/api/admin/day", admin_set_day)
+    r.add_post("/api/admin/log", admin_set_log)
     r.add_post("/api/admin/rate", admin_set_rate)
     r.add_static("/static/", STATIC, show_index=False)
     return app

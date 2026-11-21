@@ -39,6 +39,22 @@
       <button class="block in" id="openPick">ลงเวลาวันนี้</button>
       <div class="msg" id="dayMsg"></div>
     </div>
+    <div class="card hidden" id="logCard">
+      <h2>บันทึกงานวันนี้</h2>
+      <div class="sub" id="logHint"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label for="l_pomelo">พาเมล่า</label><input id="l_pomelo" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+        <div><label for="l_promlid">พรมลิด</label><input id="l_promlid" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+        <div><label for="l_tapood">ตะปูด</label><input id="l_tapood" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+        <div><label for="l_baknao">บักนาว</label><input id="l_baknao" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+        <div><label for="l_orange">ส้ม</label><input id="l_orange" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div>
+      </div>
+      <label><input type="checkbox" id="l_pruning" style="width:auto;margin-right:8px">แต่งกิ่ง</label>
+      <label><input type="checkbox" id="l_driving" style="width:auto;margin-right:8px">ขับรถ</label>
+      <label for="l_note">หมายเหตุ</label><input id="l_note" maxlength="200">
+      <button class="block in" id="logSave">บันทึกงานวันนี้</button>
+      <div class="msg" id="logMsg"></div>
+    </div>
     <div class="card">
       <div class="nav">
         <button id="prevBtn" aria-label="รอบก่อน">‹</button>

@@ -37,7 +37,7 @@
       <h2 id="todayTitle"></h2>
       <div class="stat" id="todayStat"></div>
       <input id="todayFilter" placeholder="ค้นหาชื่อหรือรหัส">
-      <div class="scroll"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>สถานะ</th><th>เวลา</th><th>ชั่วโมง</th><th>หมายเหตุ</th></tr></thead><tbody id="todayBody"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>สถานะ</th><th>เวลา</th><th>ชั่วโมง</th><th>หมายเหตุ</th><th>งานรายวัน</th></tr></thead><tbody id="todayBody"></tbody></table></div>
     </div>
 
     <div class="card hidden" id="tab-report">
@@ -53,7 +53,7 @@
       </div>
       <div class="msg" id="reportMsg"></div>
       <div class="stat" id="reportStat"></div>
-      <div class="scroll"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>มา</th><th>100%</th><th>125%</th><th>150%</th><th>175%</th><th>200%</th><th>ลาได้เงิน</th><th>ขาด</th><th>ลา</th><th>ไม่ได้ลง</th><th>ยอดเงิน</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>มา</th><th>100%</th><th>125%</th><th>150%</th><th>175%</th><th>200%</th><th>ลาได้เงิน</th><th>ขาด</th><th>ลา</th><th>ไม่ได้ลง</th><th>ยอดเงิน</th><th>พาเมล่า</th><th>พรมลิด</th><th>ตะปูด</th><th>บักนาว</th><th>ส้ม</th><th>วันแต่งกิ่ง</th><th>วันขับรถ</th><th></th></tr></thead><tbody id="reportBody"></tbody></table></div>
     </div>
 
     <div class="card hidden" id="tab-emps">
@@ -94,6 +94,21 @@
       <label for="edNote">หมายเหตุ</label><input id="edNote" maxlength="200">
       <button class="block in" id="edSave">บันทึก</button>
       <div class="msg" id="edMsg"></div>
+      <div id="edLog" class="hidden">
+        <h2 style="margin-top:14px">งานรายวัน</h2>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label for="a_pomelo">พาเมล่า</label><input id="a_pomelo" type="number" min="0" step="any" placeholder="0"></div>
+          <div><label for="a_promlid">พรมลิด</label><input id="a_promlid" type="number" min="0" step="any" placeholder="0"></div>
+          <div><label for="a_tapood">ตะปูด</label><input id="a_tapood" type="number" min="0" step="any" placeholder="0"></div>
+          <div><label for="a_baknao">บักนาว</label><input id="a_baknao" type="number" min="0" step="any" placeholder="0"></div>
+          <div><label for="a_orange">ส้ม</label><input id="a_orange" type="number" min="0" step="any" placeholder="0"></div>
+        </div>
+        <label><input type="checkbox" id="a_pruning" style="width:auto;margin-right:8px">แต่งกิ่ง</label>
+        <label><input type="checkbox" id="a_driving" style="width:auto;margin-right:8px">ขับรถ</label>
+        <label for="a_note">หมายเหตุงานรายวัน</label><input id="a_note" maxlength="200">
+        <button class="block" id="edLogSave">บันทึกงานรายวัน</button>
+        <div class="msg" id="edLogMsg"></div>
+      </div>
     </div>
   </dialog>
 

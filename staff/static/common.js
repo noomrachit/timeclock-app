@@ -47,3 +47,29 @@ function flags(v) {
 }
 
 function msg(el, text, ok) { el.textContent = text || ''; el.className = 'msg ' + (ok ? 'ok' : 'err'); }
+
+// ---------- งานรายวัน (ตัวเลข 5 ช่อง + ติ๊ก 2 ช่อง + หมายเหตุ) ----------
+const LOG_NUM = [['pomelo', 'พาเมล่า'], ['promlid', 'พรมลิด'], ['tapood', 'ตะปูด'], ['baknao', 'บักนาว'], ['orange', 'ส้ม']];
+const LOG_BOOL = [['pruning', 'แต่งกิ่ง'], ['driving', 'ขับรถ']];
+
+function logText(v) {
+  const l = v.log || {};
+  const p = [];
+  LOG_NUM.forEach(([k, n]) => { if (l[k]) p.push(`${n} ${l[k]}`); });
+  LOG_BOOL.forEach(([k, n]) => { if (l[k]) p.push(n); });
+  if (l.note) p.push(`“${l.note}”`);
+  return p.join(' · ');
+}
+
+// ยอดรวมต่อรอบ แสดงเฉพาะช่องที่มีค่า
+function logTotals(l) {
+  l = l || {};
+  return LOG_NUM.filter(([k]) => l[k]).map(([k, n]) => `<div>${esc(n)}: ${l[k]}</div>`).join('') +
+    LOG_BOOL.filter(([k]) => l[k]).map(([k, n]) => `<div>${esc(n)}: ${l[k]} วัน</div>`).join('');
+}
+
+// เซลล์ตารางสรุปรอบของแอดมิน (7 คอลัมน์)
+function logCells(l) {
+  l = l || {};
+  return [...LOG_NUM, ...LOG_BOOL].map(([k]) => `<td>${l[k] || 0}</td>`).join('');
+}

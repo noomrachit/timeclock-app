@@ -46,8 +46,8 @@ function match(x, q) { q = q.trim().toLowerCase(); return !q || x.code.toLowerCa
 function renderToday() {
   const q = $('todayFilter').value;
   $('todayBody').innerHTML = todayRows.filter((x) => match(x, q)).map((x) =>
-    `<tr><td>${esc(x.code)}</td><td><a href="#" data-emp="${x.id}" data-name="${esc(x.name)}">${esc(x.name)}</a></td><td>${x.status ? statusBadge(x) : '<span class="badge b-off">ยังไม่ลง</span>'}${flags(x)}</td><td>${x.status === 'work' ? `${esc(x.in)}–${esc(x.out)}` : ''}</td><td>${esc(hoursText(x))}</td><td>${esc(x.note || '')}</td></tr>`
-  ).join('') || '<tr><td colspan="6" class="sub">ไม่มีข้อมูล</td></tr>';
+    `<tr><td>${esc(x.code)}</td><td><a href="#" data-emp="${x.id}" data-name="${esc(x.name)}">${esc(x.name)}</a></td><td>${x.status ? statusBadge(x) : '<span class="badge b-off">ยังไม่ลง</span>'}${flags(x)}</td><td>${x.status === 'work' ? `${esc(x.in)}–${esc(x.out)}` : ''}</td><td>${esc(hoursText(x))}</td><td>${esc(x.note || '')}</td><td>${esc(logText(x))}</td></tr>`
+  ).join('') || '<tr><td colspan="7" class="sub">ไม่มีข้อมูล</td></tr>';
 }
 
 // ---------- สรุปรอบ ----------
@@ -64,8 +64,8 @@ async function loadReport() {
   $('reportStat').innerHTML = `<div><b>${d.rows.length}</b>คน</div><div><b>${baht(total)}</b>ยอดรวม</div><div><b>${miss}</b>วันที่ไม่ได้ลง</div>`;
   $('reportBody').innerHTML = d.rows.map((x) => {
     const h = x.hours;
-    return `<tr><td>${esc(x.code)}</td><td>${esc(x.name)}${x.active ? '' : ' <span class="badge b-off">ปิด</span>'}</td><td>${x.worked}</td><td>${h['100']}</td><td>${h['125']}</td><td>${h['150']}</td><td>${h['175']}</td><td>${h['200']}</td><td>${x.leave_hours}</td><td>${x.absent}</td><td>${x.leave}</td><td>${x.missing ? `<span class="badge b-warn">${x.missing}</span>` : 0}</td><td>${baht(x.pay)}</td><td><button class="small" data-emp="${x.id}" data-name="${esc(x.name)}">ดู/แก้</button></td></tr>`;
-  }).join('') || '<tr><td colspan="14" class="sub">ยังไม่มีพนักงาน</td></tr>';
+    return `<tr><td>${esc(x.code)}</td><td>${esc(x.name)}${x.active ? '' : ' <span class="badge b-off">ปิด</span>'}</td><td>${x.worked}</td><td>${h['100']}</td><td>${h['125']}</td><td>${h['150']}</td><td>${h['175']}</td><td>${h['200']}</td><td>${x.leave_hours}</td><td>${x.absent}</td><td>${x.leave}</td><td>${x.missing ? `<span class="badge b-warn">${x.missing}</span>` : 0}</td><td>${baht(x.pay)}</td>${logCells(x.log)}<td><button class="small" data-emp="${x.id}" data-name="${esc(x.name)}">ดู/แก้</button></td></tr>`;
+  }).join('') || '<tr><td colspan="21" class="sub">ยังไม่มีพนักงาน</td></tr>';
 }
 
 // ---------- พนักงาน ----------
@@ -107,7 +107,7 @@ async function openDays(id, name) {
   if (!(await guard(r)) || !r.ok) return;
   window._days = r.data.days;
   $('dlgList').innerHTML = r.data.days.map((v, i) =>
-    `<div class="row"><span>${esc(v.dow)} ${dm(v.date)}</span><span>${v.status === 'work' ? `${esc(v.in)}–${esc(v.out)} · ${esc(hoursText(v))}` : esc(hoursText(v) || v.note || '')}${flags(v)}</span>${statusBadge(v)}<button class="small" data-i="${i}">แก้</button></div>`
+    `<div class="row"><span>${esc(v.dow)} ${dm(v.date)}</span><span>${v.status === 'work' ? `${esc(v.in)}–${esc(v.out)} · ${esc(hoursText(v))}` : esc(hoursText(v) || v.note || '')}${flags(v)}</span>${statusBadge(v)}<button class="small" data-i="${i}">แก้</button></div>` + (logText(v) ? `<div class="sub">${esc(logText(v))}</div>` : '')
   ).join('');
 }
 
@@ -133,6 +133,11 @@ $('dlgList').addEventListener('click', (e) => {
   $('edOut').value = v.out || v.shift_out || '';
   $('edLeaveH').value = v.leave_hours || 0;
   $('edNote').value = v.note || '';
+  $('edLog').classList.toggle('hidden', v.status !== 'work');
+  LOG_NUM.forEach(([k]) => { $('a_' + k).value = (v.log && v.log[k]) || ''; });
+  LOG_BOOL.forEach(([k]) => { $('a_' + k).checked = !!(v.log && v.log[k]); });
+  $('a_note').value = (v.log && v.log.note) || '';
+  msg($('edLogMsg'), '');
   msg($('edMsg'), '');
   setEdAct(v.status === 'work' ? (v.in === v.shift_in && v.out === v.shift_out ? 'work' : 'edit') : (v.status || (v.holiday ? 'holiday' : 'work')));
   $('editBox').classList.remove('hidden');
@@ -143,6 +148,15 @@ $('edSave').addEventListener('click', async () => {
   if (edAct === 'clear' && !confirm('ลบข้อมูลวันนี้ของพนักงานคนนี้?')) return;
   const r = await api('/api/admin/day', { id: dlg.id, date: dlg.date, status: edAct, in: $('edIn').value, out: $('edOut').value, leave_hours: $('edLeaveH').value, note: $('edNote').value });
   if (!r.ok) { msg($('edMsg'), r.data.error || 'บันทึกไม่สำเร็จ'); return; }
+  await openDays(dlg.id, dlg.name);
+  refresh();
+});
+$('edLogSave').addEventListener('click', async () => {
+  const p = { id: dlg.id, date: dlg.date, note: $('a_note').value };
+  LOG_NUM.forEach(([k]) => { p[k] = $('a_' + k).value; });
+  LOG_BOOL.forEach(([k]) => { p[k] = $('a_' + k).checked; });
+  const r = await api('/api/admin/log', p);
+  if (!r.ok) { msg($('edLogMsg'), r.data.error || 'บันทึกไม่สำเร็จ'); return; }
   await openDays(dlg.id, dlg.name);
   refresh();
 });

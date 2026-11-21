@@ -3,6 +3,7 @@ let serverSkew = 0; // ms: เวลาเซิร์ฟเวอร์ - เ�
 let today = null;
 let pickAct = null;
 let autoPrompted = false;
+let logDirty = false; // กำลังพิมพ์งานรายวันอยู่ ห้ามโหลดข้อมูลมาทับ
 
 function show(view) {
   $('loginView').classList.toggle('hidden', view !== 'login');
@@ -42,6 +43,17 @@ async function load() {
   $('openPick').textContent = t.status ? 'แก้ไขวันนี้' : 'ลงเวลาวันนี้';
   if (t.edited && !t.holiday) msg($('dayMsg'), 'แอดมินแก้วันนี้แล้ว หากต้องการเปลี่ยนให้ติดต่อแอดมิน');
 
+  // งานรายวัน: กรอกได้เมื่อวันนี้ลงเวลา "ทำงาน" แล้ว (ไม่เขียนทับระหว่างที่กำลังพิมพ์)
+  const canLog = t.status === 'work';
+  $('logCard').classList.toggle('hidden', !!t.holiday);
+  $('logHint').textContent = canLog ? 'กรอกแล้วกดบันทึก (แก้ได้เฉพาะวันนี้)' : 'ลงเวลา "ทำงาน" วันนี้ก่อน จึงจะบันทึกงานได้';
+  $('logSave').disabled = !canLog;
+  if (!logDirty) {
+    LOG_NUM.forEach(([k]) => { $('l_' + k).value = t.log[k] || ''; });
+    LOG_BOOL.forEach(([k]) => { $('l_' + k).checked = !!t.log[k]; });
+    $('l_note').value = t.log.note || '';
+  }
+
   const p = d.period;
   $('periodLabel').textContent = `${dm(p.start)} – ${dmy(p.end)}` + (p.offset === 0 ? ' (รอบนี้)' : '');
   $('nextBtn').disabled = p.offset >= 0;
@@ -52,9 +64,9 @@ async function load() {
     `<div>100%: ${hs['100']} ชม.</div><div>125%: ${hs['125']} ชม.</div>` +
     `<div>150%: ${hs['150']} ชม.</div><div>175%: ${hs['175']} ชม.</div>` +
     `<div>200%: ${hs['200']} ชม.</div>` + (sm.leave_hours ? `<div>ลาได้เงิน: ${sm.leave_hours} ชม.</div>` : '<div></div>') +
-    (sm.rate ? `<div>${baht(sm.rate)}/ชั่วโมง</div>` : '');
+    (sm.rate ? `<div>${baht(sm.rate)}/ชั่วโมง</div>` : '') + logTotals(sm.log);
   $('list').innerHTML = d.days.map((v) =>
-    `<div class="row"><span>${esc(v.dow)} ${dm(v.date)}</span><span>${v.status === 'work' ? `${esc(v.in)}–${esc(v.out)}` : esc(v.note || '')}</span>${statusBadge(v)}</div>`
+    `<div class="row"><span>${esc(v.dow)} ${dm(v.date)}</span><span>${v.status === 'work' ? `${esc(v.in)}–${esc(v.out)}` : esc(v.note || '')}</span>${statusBadge(v)}</div>` + (logText(v) ? `<div class="sub">${esc(logText(v))}</div>` : '')
   ).join('');
 
   // แจ้งเตือนเด้งขึ้นเองครั้งแรก ถ้าวันนี้ยังไม่ได้ลง
@@ -100,6 +112,18 @@ $('pSave').addEventListener('click', () => save(pickAct));
 $('pClose').addEventListener('click', () => { $('pick').close(); $('pickTitle').textContent = 'วันนี้ลงเวลาแบบไหน'; });
 $('pick').addEventListener('close', () => { $('pickTitle').textContent = 'วันนี้ลงเวลาแบบไหน'; });
 $('openPick').addEventListener('click', openPick);
+
+$('logCard').addEventListener('input', () => { logDirty = true; });
+$('logSave').addEventListener('click', async () => {
+  const p = { note: $('l_note').value };
+  LOG_NUM.forEach(([k]) => { p[k] = $('l_' + k).value; });
+  LOG_BOOL.forEach(([k]) => { p[k] = $('l_' + k).checked; });
+  const r = await api('/api/worklog', p);
+  if (!r.ok) { msg($('logMsg'), r.data.error || 'บันทึกไม่สำเร็จ'); return; }
+  logDirty = false;
+  msg($('logMsg'), 'บันทึกแล้ว', true);
+  load();
+});
 
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
