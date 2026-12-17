@@ -232,8 +232,13 @@ _ip_hits: dict = {}
 
 
 def client_ip(req) -> str:
+    # Railway ใส่ IP จริงของผู้เรียกไว้ใน X-Real-IP (ผู้เรียกปลอมเองไม่ได้)
+    # ห้ามใช้ X-Forwarded-For ตัวแรก เพราะผู้เรียกใส่ค่าอะไรมาก็ได้ → เดารหัสแอดมินได้ไม่จำกัด
+    real = req.headers.get("X-Real-IP", "").strip()
+    if real:
+        return real
     fwd = req.headers.get("X-Forwarded-For", "")
-    return fwd.split(",")[0].strip() if fwd else (req.remote or "?")
+    return fwd.split(",")[-1].strip() if fwd else (req.remote or "?")
 
 
 def ip_limited(req, bucket: str, limit: int, window: int) -> bool:
@@ -244,7 +249,9 @@ def ip_limited(req, bucket: str, limit: int, window: int) -> bool:
     hits.append(nowt)
     _ip_hits[key] = hits
     if len(_ip_hits) > 20000:
-        _ip_hits.clear()
+        # ล้างเฉพาะรายการที่หมดอายุ ไม่ล้างทั้งหมด (ล้างทั้งหมด = ใครก็รีเซ็ตโควตาตัวเองได้)
+        for k in [k for k, v in _ip_hits.items() if not v or nowt - v[-1] > 900]:
+            _ip_hits.pop(k, None)
     return len(hits) > limit
 
 
